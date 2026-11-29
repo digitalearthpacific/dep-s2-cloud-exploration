@@ -1,20 +1,13 @@
 /**
- * Earth Search v1 point search on sentinel-2-l2a, de-duplicated to one item
- * per solar day. Overlapping MGRS tiles and reprocessed duplicates
- * (different s2:sequence) share the same pixels where they overlap, so we
- * keep the item whose footprint best contains the requested window instead
- * of merging categorical SCL across items.
+ * STAC point search and daily de-duplication for Sentinel-2 (Earth Search)
+ * and Landsat Collection 2 L2 (Planetary Computer).
  */
 import { postJson } from './fetch-json.js';
 
-const SEARCH_URL = 'https://earth-search.aws.element84.com/v1/search';
-
-export async function searchScenes({ lon, lat, year, signal, onProgress }) {
-  let body = {
-    collections: ['sentinel-2-l2a'],
-    intersects: { type: 'Point', coordinates: [lon, lat] },
-    datetime: `${year}-01-01T00:00:00Z/${year}-12-31T23:59:59Z`,
-    limit: 100,
+const SOURCES = {
+  s2: {
+    searchUrl: 'https://earth-search.aws.element84.com/v1/search',
+    collection: 'sentinel-2-l2a',
     fields: {
       include: [
         'id', 'bbox', 'geometry', 'properties.datetime', 'properties.eo:cloud_cover',
@@ -23,14 +16,40 @@ export async function searchScenes({ lon, lat, year, signal, onProgress }) {
       ],
       exclude: ['links', 'stac_extensions', 'stac_version'],
     },
+  },
+  ls: {
+    searchUrl: 'https://planetarycomputer.microsoft.com/api/stac/v1/search',
+    collection: 'landsat-c2-l2',
+    fields: {
+      include: [
+        'id', 'bbox', 'properties.datetime', 'properties.eo:cloud_cover',
+        'properties.proj:epsg', 'properties.proj:code', 'properties.proj:transform', 'properties.landsat:collection_category',
+        'properties.created', 'assets.qa_pixel.href', 'assets.red.href', 'assets.green.href', 'assets.blue.href',
+      ],
+      exclude: ['links', 'stac_extensions', 'stac_version'],
+    },
+  },
+};
+
+export async function searchScenes({ lon, lat, year, sensor = 's2', signal, onProgress }) {
+  const src = SOURCES[sensor];
+  let body = {
+    collections: [src.collection],
+    intersects: { type: 'Point', coordinates: [lon, lat] },
+    datetime: `${year}-01-01T00:00:00Z/${year}-12-31T23:59:59Z`,
+    limit: 100,
+    ...(src.fields ? { fields: src.fields } : {}),
   };
+
   const items = [];
   while (body) {
-    const fc = await postJson(SEARCH_URL, body, { signal });
+    const fc = await postJson(src.searchUrl, body, { signal });
     items.push(...fc.features);
     onProgress?.(items.length);
-    body = fc.links?.find((l) => l.rel === 'next')?.body ?? null;
+    const next = fc.links?.find((l) => l.rel === 'next');
+    body = next?.body ?? null;
   }
+
   return items;
 }
 
@@ -40,13 +59,21 @@ function margin(item, lon, lat) {
   return Math.min(lon - w, e - lon, lat - s, n - lat);
 }
 
-/** One item per solar day: best-contained, then newest processing. */
-export function dedupeByDay(items, lon, lat) {
+/** One item per solar day: for Landsat prefer T1 over T2, then best-contained, then newest processing. */
+export function dedupeByDay(items, lon, lat, sensor = 's2') {
   const byDay = new Map();
   for (const it of items) {
     const day = it.properties.datetime.slice(0, 10);
     const cur = byDay.get(day);
     if (!cur) { byDay.set(day, it); continue; }
+    if (sensor === 'ls') {
+      const itT1 = it.properties['landsat:collection_category'] === 'T1';
+      const curT1 = cur.properties['landsat:collection_category'] === 'T1';
+      if (itT1 !== curT1) {
+        if (itT1) byDay.set(day, it);
+        continue;
+      }
+    }
     const dm = margin(it, lon, lat) - margin(cur, lon, lat);
     const better = dm > 1e-3 || (Math.abs(dm) <= 1e-3 && (it.properties.created ?? '') > (cur.properties.created ?? ''));
     if (better) byDay.set(day, it);

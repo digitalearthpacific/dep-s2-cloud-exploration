@@ -5,21 +5,46 @@
  */
 import { fromUrl, Pool } from 'geotiff';
 import proj4 from 'proj4';
+import { getJson } from './fetch-json.js';
+
+const MPC_SAS_URL = 'https://planetarycomputer.microsoft.com/api/sas/v1/token/landsat-c2-l2';
+const SAS_TTL_MS = 30 * 60 * 1000;
+
+let cachedSas = null;
+let pendingSas = null;
+
+async function getMpcSasToken(signal) {
+  if (cachedSas && Date.now() < cachedSas.expiresAt) return cachedSas.token;
+  if (!pendingSas) {
+    pendingSas = getJson(MPC_SAS_URL, { signal })
+      .then((data) => {
+        cachedSas = { token: data.token, expiresAt: Date.now() + SAS_TTL_MS };
+        return data.token;
+      })
+      .finally(() => { pendingSas = null; });
+  }
+  return pendingSas;
+}
+
+async function signMpcHref(href, signal) {
+  const token = await getMpcSasToken(signal);
+  return href.includes('?') ? `${href}&${token}` : `${href}?${token}`;
+}
 
 const pool = typeof window !== 'undefined' ? new Pool() : undefined;
 export const BANDS = ['red', 'green', 'blue', 'scl'];
 
 function utmProj(epsg) {
-  const code = String(epsg);
-  if (!/^32[67]\d\d$/.test(code)) throw new Error(`Unsupported CRS EPSG:${epsg}`);
-  return `+proj=utm +zone=${code.slice(3)}${code.startsWith('327') ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`;
+  const code = String(epsg).replace(/^EPSG:/i, '');
+  if (!/^32[67]\d\d$/.test(code)) throw new Error(`Unsupported CRS EPSG:${code}`);
+  return `+proj=utm +zone=${code.slice(2)}${code.startsWith('327') ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`;
 }
 
-/** Pixel window [x0, y0, x1, y1] on the 10 m grid, centred on the point. */
+/** Pixel window [x0, y0, x1, y1] on the sensor's native grid, centred on the point. */
 export function windowFor(item, lon, lat, size) {
-  const epsg = item.properties['proj:epsg'];
+  const epsg = item.properties['proj:epsg'] ?? item.properties['proj:code'];
   const [x, y] = proj4('EPSG:4326', utmProj(epsg), [lon, lat]);
-  const t = item.assets.red['proj:transform']; // [10, 0, ox, 0, -10, oy]
+  const t = item.assets.red['proj:transform'] ?? item.properties['proj:transform'];
   const px = Math.floor((x - t[2]) / t[0]);
   const py = Math.floor((y - t[5]) / t[4]);
   const half = size >> 1;
@@ -54,13 +79,23 @@ async function readBand(href, win, size, scale, signal) {
   return out;
 }
 
-export async function readTile(item, lon, lat, size, signal) {
+const SENSOR_READ = {
+  s2: { asset: 'scl', scale: 0.5, sign: (href) => href },
+  ls: { asset: 'qa_pixel', scale: 1, sign: signMpcHref },
+};
+
+export async function readTile(item, lon, lat, size, signal, sensor = 's2') {
   const win = windowFor(item, lon, lat, size);
-  const [red, green, blue, scl] = await Promise.all([
-    readBand(item.assets.red.href, win, size, 1, signal),
-    readBand(item.assets.green.href, win, size, 1, signal),
-    readBand(item.assets.blue.href, win, size, 1, signal),
-    readBand(item.assets.scl.href, win, size, 0.5, signal),
+  const { asset, scale, sign } = SENSOR_READ[sensor];
+  const [redHref, greenHref, blueHref, qaHref] = await Promise.all(
+    [item.assets.red.href, item.assets.green.href, item.assets.blue.href, item.assets[asset].href]
+      .map((h) => sign(h, signal)),
+  );
+  const [red, green, blue, qa] = await Promise.all([
+    readBand(redHref, win, size, 1, signal),
+    readBand(greenHref, win, size, 1, signal),
+    readBand(blueHref, win, size, 1, signal),
+    readBand(qaHref, win, size, scale, signal),
   ]);
-  return { item, size, red, green, blue, scl };
+  return { item, size, red, green, blue, [asset]: qa };
 }

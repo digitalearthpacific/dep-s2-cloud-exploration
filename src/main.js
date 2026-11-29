@@ -77,13 +77,14 @@ async function loadScenes() {
   const ac = (abortScenes = new AbortController());
   const { lon, lat } = state.point;
   const size = Number($('tile-size').value);
+  const sensor = state.sensor;
   panel.reset();
-  panel.setStatus('Searching Earth Search…');
+  panel.setStatus(`Searching ${sensor === 'ls' ? 'Planetary Computer' : 'Earth Search'}…`);
   showProgress(true);
   try {
-    const items = await searchScenes({ lon, lat, year: state.year, signal: ac.signal,
+    const items = await searchScenes({ lon, lat, year: state.year, sensor, signal: ac.signal,
       onProgress: (n) => panel.setStatus(`Searching… ${n} items`) });
-    const scenes = dedupeByDay(items, lon, lat);
+    const scenes = dedupeByDay(items, lon, lat, sensor);
     let done = 0, failed = 0;
     progress.max = scenes.length;
     progress.value = 0;
@@ -93,7 +94,7 @@ async function loadScenes() {
     await Promise.all(Array.from({ length: 6 }, async () => {
       while (queue.length && !ac.signal.aborted) {
         const item = queue.shift();
-        try { panel.addTile(await readTile(item, lon, lat, size, ac.signal)); }
+        try { panel.addTile(await readTile(item, lon, lat, size, ac.signal, sensor)); }
         catch (e) { if (e.name === 'AbortError') return; failed++; console.warn(item.id, e); }
         done++;
         progress.value = done;
@@ -127,7 +128,10 @@ $('sensor').addEventListener('change', () => {
   state.sensor = $('sensor').value;
   applySensorUi();
   setGeomadLayer(map, state.year, state.band, currentSensor().wmtsLayer);
-  if (state.point) setTileBox(map, state.point.lon, state.point.lat, Number($('tile-size').value), currentSensor().resolutionM);
+  if (state.point) {
+    setTileBox(map, state.point.lon, state.point.lat, Number($('tile-size').value), currentSensor().resolutionM);
+    loadScenes();
+  }
 });
 $('year').addEventListener('input', () => ($('year-label').textContent = $('year').value));
 $('year').addEventListener('change', () => { state.year = Number($('year').value); setGeomadLayer(map, state.year, state.band, currentSensor().wmtsLayer); loadYear(state.year); loadScenes(); });
