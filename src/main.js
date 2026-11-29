@@ -42,6 +42,7 @@ function applySensorUi() {
     yr.value = state.year;
     $('year-label').textContent = state.year;
   }
+  panel.setSensor(state.sensor);
 }
 
 async function loadYear(year) {

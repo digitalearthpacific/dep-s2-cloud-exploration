@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dilate, erode, applyOps } from '../src/morph.js';
-import { maskClouds, toOps, PRESETS, DEFAULT_PRESET } from '../src/mask.js';
+import { maskClouds, maskLandsatClouds, toOps, PRESETS, DEFAULT_PRESET } from '../src/mask.js';
 
 const sum = (a) => a.reduce((s, v) => s + v, 0);
 const w = 11, h = 11, c = 5 * w + 5;
@@ -50,4 +50,17 @@ test('toOps orders opening, then closing, then dilation, skipping zeros', () => 
   assert.deepEqual(toOps({ open: 1, close: 2, dilate: 3 }), [['opening', 1], ['closing', 2], ['dilation', 3]]);
   assert.deepEqual(toOps({ open: 0, close: 2, dilate: 0 }), [['closing', 2]]);
   assert.deepEqual(toOps({}), []); // a preset written before `close` existed still works
+});
+
+test('maskLandsatClouds masks QA_PIXEL bits and ignores fill (0 and 1)', () => {
+  const qa = new Uint16Array(w * h);
+  qa.fill(1 << 6); // clear
+  qa[0] = 0; // fill
+  qa[1] = 1; // fill
+  qa[c] = (1 << 3) | (1 << 6); // cloud bit 3
+  const { mask, perClass } = maskLandsatClouds(qa, w, h, { 3: { open: 0, dilate: 1 } });
+  assert.equal(sum(perClass[3]), 5);
+  assert.equal(sum(mask), 5);
+  assert.equal(mask[0], 0);
+  assert.equal(mask[1], 0);
 });

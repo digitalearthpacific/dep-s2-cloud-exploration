@@ -65,3 +65,58 @@ export function maskClouds(scl, w, h, filters) {
   }
   return { mask, perClass };
 }
+
+// ── Landsat Collection 2 QA_PIXEL bitmasking ──
+export const QA_CLASSES = [
+  { value: 1, name: 'dilated cloud', color: '#a0a0a0', test: (qa) => (qa & (1 << 1)) !== 0 },
+  { value: 2, name: 'cirrus', color: '#64c8ff', test: (qa) => (qa & (1 << 2)) !== 0 },
+  { value: 3, name: 'cloud', color: '#ffffff', test: (qa) => (qa & (1 << 3)) !== 0 },
+  { value: 4, name: 'cloud shadow', color: '#643200', test: (qa) => (qa & (1 << 4)) !== 0 },
+  { value: 5, name: 'snow', color: '#ff96ff', test: (qa) => (qa & (1 << 5)) !== 0 },
+  { value: 8, name: 'cloud conf >= med', color: '#d8d8d8', test: (qa) => ((qa >> 8) & 3) >= 2 },
+  { value: 14, name: 'cirrus conf >= med', color: '#9ad8ff', test: (qa) => ((qa >> 14) & 3) >= 2 },
+  {
+    value: 6,
+    name: 'not clear & not water',
+    color: '#808080',
+    test: (qa) => (qa & (1 << 6)) === 0 && (qa & (1 << 7)) === 0,
+  },
+];
+
+const QA_BY_VALUE = Object.fromEntries(QA_CLASSES.map((c) => [c.value, c]));
+
+export const LS_PRESETS = {
+  OLD: {
+    1: { open: 3, dilate: 3 },
+    2: { open: 3, dilate: 3 },
+    3: { open: 3, dilate: 3 },
+    4: { open: 0, dilate: 0 },
+    5: { open: 0, dilate: 0 },
+    6: { open: 3, dilate: 3 },
+    8: { open: 3, dilate: 3 },
+    14: { open: 3, dilate: 3 },
+  },
+  NEW: {
+    2: { open: 2, dilate: 1 },
+    3: { open: 2, close: 2, dilate: 2 },
+  },
+};
+
+export function maskLandsatClouds(qaPixel, w, h, filters) {
+  const mask = new Uint8Array(w * h);
+  const perClass = {};
+  for (const [value, f] of Object.entries(filters)) {
+    const v = Number(value);
+    const cls = QA_BY_VALUE[v];
+    if (!cls) continue;
+    let m = new Uint8Array(w * h);
+    for (let i = 0; i < m.length; i++) {
+      const qa = qaPixel[i];
+      m[i] = qa > 1 && cls.test(qa) ? 1 : 0;
+    }
+    m = applyOps(m, w, h, toOps(f));
+    perClass[v] = m;
+    for (let i = 0; i < m.length; i++) if (m[i]) mask[i] = 1;
+  }
+  return { mask, perClass };
+}
