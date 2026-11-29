@@ -22,7 +22,7 @@ export function setFootprintsVisible(map, visible) {
   }
 }
 
-/** Square of `sizePx` 10 m pixels centred on the point, drawn as the tile region. */
+/** Square of `sizePx` pixels at `resolutionM` m/px centred on the point, drawn as the tile region. */
 export function addTileBoxLayer(map) {
   map.addSource('tile-box', { type: 'geojson', data: EMPTY });
   map.addLayer({
@@ -31,8 +31,8 @@ export function addTileBoxLayer(map) {
   });
 }
 
-export function setTileBox(map, lon, lat, sizePx) {
-  const m = sizePx * 10 / 2;
+export function setTileBox(map, lon, lat, sizePx, resolutionM = 10) {
+  const m = sizePx * resolutionM / 2;
   const dLat = m / 111320;
   const dLon = m / (111320 * Math.cos((lat * Math.PI) / 180));
   const ring = [[lon - dLon, lat - dLat], [lon + dLon, lat - dLat], [lon + dLon, lat + dLat], [lon - dLon, lat + dLat], [lon - dLon, lat - dLat]];
