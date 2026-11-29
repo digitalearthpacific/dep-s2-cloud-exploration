@@ -1,13 +1,27 @@
-/** Bottom panel: scene strip (RGB / SCL / mask / masked RGB) + decomposed per-class row. */
-import { SCL, PRESETS, DEFAULT_PRESET, maskClouds, toOps } from './mask.js';
-import { rgbImage, sclImage, maskImage, medianRgbImage, canvasFor } from './render.js';
+/** Bottom panel: scene strip (RGB / SCL|QA / mask / masked RGB) + decomposed per-class row. */
+import { SCL, PRESETS, QA_CLASSES, LS_PRESETS, DEFAULT_PRESET, maskClouds, maskLandsatClouds, toOps } from './mask.js';
+import { rgbImage, sclImage, qaPixelImage, maskImage, medianRgbImage, canvasFor } from './render.js';
+import { SENSORS } from './sensors.js';
 
 const MASK_PINK = [255, 0, 255];
-const EDITABLE_CLASSES = SCL.filter((c) => c.value !== 0);
 const pct = (m) => ((m.reduce((s, v) => s + v, 0) / m.length) * 100).toFixed(1);
 // Every values entry always has all three fields, even for a preset written before `close`
 // existed or one that never mentions a given class — so a number input never renders blank.
 const normalize = (f) => ({ open: 0, close: 0, dilate: 0, ...(f ?? {}) });
+
+function sensorConfig(sensorId) {
+  const isLs = sensorId === 'ls';
+  return {
+    id: sensorId,
+    classes: isLs ? QA_CLASSES : SCL.filter((c) => c.value !== 0),
+    presets: isLs ? LS_PRESETS : PRESETS,
+    maskFn: isLs ? maskLandsatClouds : maskClouds,
+    qaArrKey: isLs ? 'qa_pixel' : 'scl',
+    qaImgFn: isLs ? qaPixelImage : sclImage,
+    rgbRange: SENSORS[sensorId].rgbRange,
+    qaLabel: SENSORS[sensorId].qaLabel,
+  };
+}
 
 export function createScenesPanel(root) {
   const el = {
@@ -27,30 +41,38 @@ export function createScenesPanel(root) {
     medianSlider: root.querySelector('#median-slider'),
     medianHandle: root.querySelector('#median-handle'),
   };
+  let cfg = sensorConfig('s2');
   // `values` remembers every class's open/dilate radii even while unchecked, so toggling
   // a class off and back on restores what was there rather than resetting to 0/0.
-  // `enabled` is the set of SCL class values currently applied to the mask.
-  const initial = structuredClone(PRESETS[DEFAULT_PRESET]);
+  // `enabled` is the set of class values currently applied to the mask.
   const state = {
     tiles: [],
-    values: Object.fromEntries(EDITABLE_CLASSES.map((c) => [c.value, normalize(initial[c.value])])),
-    enabled: new Set(Object.keys(initial).map(Number)),
+    values: {},
+    enabled: new Set(),
     selected: null,
     view: 'mask',
   };
+
+  function loadPreset(name) {
+    const preset = cfg.presets[name] ?? cfg.presets[DEFAULT_PRESET];
+    state.values = Object.fromEntries(cfg.classes.map((c) => [c.value, normalize(preset[c.value])]));
+    state.enabled = new Set(Object.keys(preset).map(Number));
+  }
+  loadPreset(DEFAULT_PRESET);
+
   const currentFilters = () => Object.fromEntries([...state.enabled].map((v) => [v, state.values[v]]));
 
-  // ── class / filter editor: one row per SCL class, opening radius then dilation radius ──
+  // ── class / filter editor: one row per SCL/QA class, opening radius then dilation radius ──
   // Unchecking a class disables its inputs but keeps their values (`state.values`), so
   // re-checking it restores what was there instead of resetting to 0/0.
   function renderClassEditor() {
     const head = document.createElement('div');
     head.className = 'class-row class-head';
-    head.innerHTML = '<span></span><span></span><span>SCL class</span>'
+    head.innerHTML = `<span></span><span></span><span>${cfg.qaLabel} class</span>`
       + '<span title="Opening radius (px): removes blobs smaller than this, applied first">open</span>'
       + '<span title="Closing radius (px): fills small holes without growing the boundary, applied second">close</span>'
       + '<span title="Dilation radius (px): grows the mask by this, applied last">dilate</span>';
-    const rows = EDITABLE_CLASSES.map((c) => {
+    const rows = cfg.classes.map((c) => {
       const on_ = state.enabled.has(c.value);
       const row = document.createElement('label');
       row.className = 'class-row' + (on_ ? '' : ' off');
@@ -61,7 +83,6 @@ export function createScenesPanel(root) {
       name.textContent = c.name;
       const num = (key) => {
         const i = Object.assign(document.createElement('input'), { type: 'number', min: 0, max: 25, step: 1, value: state.values[c.value][key], disabled: !state.enabled.has(c.value) });
-        // Just records the value — press Recalculate to actually re-mask every scene with it.
         i.addEventListener('change', () => { state.values[c.value][key] = Math.max(0, Number(i.value) || 0); custom(); });
         return i;
       };
@@ -75,16 +96,17 @@ export function createScenesPanel(root) {
     el.classRows.replaceChildren(head, ...rows);
   }
   const custom = () => { el.preset.value = ''; };
-  el.preset.replaceChildren(
-    ...Object.keys(PRESETS).map((k) => Object.assign(document.createElement('option'), { value: k, textContent: k })),
-    Object.assign(document.createElement('option'), { value: '', textContent: 'custom' }),
-  );
-  el.preset.value = DEFAULT_PRESET;
+  function renderPresetOptions() {
+    el.preset.replaceChildren(
+      ...Object.keys(cfg.presets).map((k) => Object.assign(document.createElement('option'), { value: k, textContent: k })),
+      Object.assign(document.createElement('option'), { value: '', textContent: 'custom' }),
+    );
+    el.preset.value = DEFAULT_PRESET;
+  }
+  renderPresetOptions();
   el.preset.addEventListener('change', () => {
-    const preset = PRESETS[el.preset.value];
-    if (!preset) return;
-    for (const c of EDITABLE_CLASSES) state.values[c.value] = normalize(preset[c.value]);
-    state.enabled = new Set(Object.keys(preset).map(Number));
+    if (!cfg.presets[el.preset.value]) return;
+    loadPreset(el.preset.value);
     renderClassEditor();
   });
   // Live label only — like the class editor above, the filter itself doesn't apply until
@@ -121,8 +143,8 @@ export function createScenesPanel(root) {
   function updateMedian() {
     const maxCloud = Number(el.sceneFilterSlider.value);
     const included = state.tiles.filter((t) => (t.item.properties['eo:cloud_cover'] ?? 0) <= maxCloud);
-    const old = medianRgbImage(included, 'oldMask');
-    const neu = medianRgbImage(included, 'newMask');
+    const old = medianRgbImage(included, 'oldMask', cfg.rgbRange);
+    const neu = medianRgbImage(included, 'newMask', cfg.rgbRange);
     for (const [canvas, img] of [[el.medianOld, old], [el.medianNew, neu]]) {
       if (!img) continue;
       canvas.width = img.width; canvas.height = img.height;
@@ -135,7 +157,7 @@ export function createScenesPanel(root) {
   // move maskClouds into a Worker if filter edits feel sluggish.
   function compute(tile) {
     const t0 = performance.now();
-    tile.result = maskClouds(tile.scl, tile.size, tile.size, currentFilters());
+    tile.result = cfg.maskFn(tile[cfg.qaArrKey], tile.size, tile.size, currentFilters());
     tile.ms = performance.now() - t0;
     // The median panel's "NEW" side is *this* mask — whatever the live editor currently
     // produces (NEW preset by default, but tracks any custom tweak once Recalculate is
@@ -146,20 +168,22 @@ export function createScenesPanel(root) {
   // OLD mask for the median-compare panel: the fixed original recipe, computed once per tile
   // at load time. This is the one side of the comparison that's deliberately never editable.
   function computeOldMask(tile) {
-    tile.oldMask = maskClouds(tile.scl, tile.size, tile.size, PRESETS.OLD).mask;
+    tile.oldMask = cfg.maskFn(tile[cfg.qaArrKey], tile.size, tile.size, cfg.presets.OLD).mask;
   }
 
   function column(tile) {
     const col = document.createElement('div');
     col.className = 'scene' + (state.selected === tile ? ' selected' : '');
     const p = tile.item.properties;
+    const tag = cfg.id === 'ls'
+      ? (p['landsat:collection_category'] ?? '')
+      : `PB ${p['s2:processing_baseline']}`;
     const head = document.createElement('div');
     head.className = 'scene-head';
-    head.innerHTML = `<b>${p.datetime.slice(0, 10)}</b><br>PB ${p['s2:processing_baseline']} · ${Math.round(p['eo:cloud_cover'])}% cloud<br>masked ${pct(tile.result.mask)}%`;
+    head.innerHTML = `<b>${p.datetime.slice(0, 10)}</b><br>${tag} · ${Math.round(p['eo:cloud_cover'])}% cloud<br>masked ${pct(tile.result.mask)}%`;
     col.append(head);
-    // Two images per scene: SCL, then RGB with the mask either painted pink over it or cut out.
-    col.append(canvasFor(sclImage(tile)));
-    col.append(canvasFor(rgbImage(tile, { mask: tile.result.mask, maskColor: state.view === 'masked' ? null : MASK_PINK })));
+    col.append(canvasFor(cfg.qaImgFn(tile)));
+    col.append(canvasFor(rgbImage(tile, { ...cfg.rgbRange, mask: tile.result.mask, maskColor: state.view === 'masked' ? null : MASK_PINK })));
     col.addEventListener('click', () => { state.selected = tile; renderStrip(); renderDecomposed(); });
     return col;
   }
@@ -171,8 +195,9 @@ export function createScenesPanel(root) {
   function renderDecomposed() {
     const tile = state.selected;
     if (!tile) { el.decomposed.replaceChildren(); return; }
+    const byVal = Object.fromEntries(cfg.classes.map((c) => [c.value, c]));
     const cells = Object.entries(tile.result.perClass).map(([v, m]) => {
-      const c = SCL[Number(v)];
+      const c = byVal[Number(v)];
       const cell = document.createElement('div');
       cell.className = 'scene';
       cell.innerHTML = `<div class="scene-head"><b>${c.name}</b><br>${toOps(state.values[v]).map(([o, r]) => `${o} ${r}`).join(', ') || 'no morphology'}<br>${pct(m)}%</div>`;
@@ -198,6 +223,12 @@ export function createScenesPanel(root) {
   renderClassEditor();
 
   return {
+    setSensor(sensorId) {
+      cfg = sensorConfig(sensorId);
+      loadPreset(DEFAULT_PRESET);
+      renderPresetOptions();
+      renderClassEditor();
+    },
     setStatus(text) { el.status.textContent = text; },
     reset() {
       state.tiles = []; state.selected = null;

@@ -4,8 +4,9 @@ const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const SCL_RGB = SCL.map((c) => hex(c.color));
 
 /** RGB stretch; masked pixels are painted `maskColor`, or left transparent when it is null. */
-export function rgbImage(tile, { max = 3000, mask = null, maskColor = null } = {}) {
+export function rgbImage(tile, { min = 0, max = 3000, mask = null, maskColor = null } = {}) {
   const { size, red, green, blue } = tile;
+  const span = max - min || 1;
   const img = new ImageData(size, size);
   const d = img.data;
   for (let i = 0; i < size * size; i++) {
@@ -16,9 +17,9 @@ export function rgbImage(tile, { max = 3000, mask = null, maskColor = null } = {
       d[i * 4] = maskColor[0]; d[i * 4 + 1] = maskColor[1]; d[i * 4 + 2] = maskColor[2]; d[i * 4 + 3] = 255;
       continue;
     }
-    d[i * 4] = Math.min(255, (red[i] / max) * 255);
-    d[i * 4 + 1] = Math.min(255, (green[i] / max) * 255);
-    d[i * 4 + 2] = Math.min(255, (blue[i] / max) * 255);
+    d[i * 4] = Math.max(0, Math.min(255, ((red[i] - min) / span) * 255));
+    d[i * 4 + 1] = Math.max(0, Math.min(255, ((green[i] - min) / span) * 255));
+    d[i * 4 + 2] = Math.max(0, Math.min(255, ((blue[i] - min) / span) * 255));
     d[i * 4 + 3] = 255;
   }
   return img;
@@ -31,6 +32,25 @@ export function sclImage(tile) {
   for (let i = 0; i < size * size; i++) {
     const [r, g, b] = SCL_RGB[scl[i]] ?? [255, 0, 255];
     d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = scl[i] === 0 ? 0 : 255;
+  }
+  return img;
+}
+
+export function qaPixelImage(tile) {
+  const { size, qa_pixel } = tile;
+  const img = new ImageData(size, size);
+  const d = img.data;
+  for (let i = 0; i < size * size; i++) {
+    const qa = qa_pixel[i];
+    if (qa <= 1) continue; // fill / nodata -> transparent
+    let r = 0, g = 160, b = 0; // default clear land
+    if (qa & (1 << 3)) { r = 255; g = 255; b = 255; }       // cloud
+    else if (qa & (1 << 1)) { r = 160; g = 160; b = 160; }  // dilated cloud
+    else if (qa & (1 << 2)) { r = 100; g = 200; b = 255; }  // cirrus
+    else if (qa & (1 << 4)) { r = 100; g = 50; b = 0; }     // shadow
+    else if (qa & (1 << 5)) { r = 255; g = 150; b = 255; }  // snow
+    else if (qa & (1 << 7)) { r = 0; g = 0; b = 255; }      // water
+    d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255;
   }
   return img;
 }
@@ -57,9 +77,10 @@ export function maskImage(mask, size, color = [255, 0, 255]) {
 // pixel, or the point sitting near a scene edge) is obvious at a glance in the composite.
 const NO_OBSERVATIONS_COLOR = [255, 136, 0];
 
-export function medianRgbImage(tiles, maskKey, { max = 3000 } = {}) {
+export function medianRgbImage(tiles, maskKey, { min = 0, max = 3000 } = {}) {
   if (!tiles.length) return null;
   const size = tiles[0].size;
+  const span = max - min || 1;
   const img = new ImageData(size, size);
   const d = img.data;
   const n = tiles.length;
@@ -77,9 +98,9 @@ export function medianRgbImage(tiles, maskKey, { max = 3000 } = {}) {
       d[i * 4 + 3] = 255;
       continue;
     }
-    d[i * 4] = Math.min(255, (medianOf(bufR, count) / max) * 255);
-    d[i * 4 + 1] = Math.min(255, (medianOf(bufG, count) / max) * 255);
-    d[i * 4 + 2] = Math.min(255, (medianOf(bufB, count) / max) * 255);
+    d[i * 4] = Math.max(0, Math.min(255, ((medianOf(bufR, count) - min) / span) * 255));
+    d[i * 4 + 1] = Math.max(0, Math.min(255, ((medianOf(bufG, count) - min) / span) * 255));
+    d[i * 4 + 2] = Math.max(0, Math.min(255, ((medianOf(bufB, count) - min) / span) * 255));
     d[i * 4 + 3] = 255;
   }
   return img;

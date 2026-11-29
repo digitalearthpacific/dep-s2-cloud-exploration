@@ -7,6 +7,8 @@ export const SENSORS = {
     maxYear: 2025,
     defaultYear: 2025,
     defaultTileSize: 256,
+    rgbRange: { min: 0, max: 3000 },
+    qaLabel: 'SCL',
   },
   ls: {
     title: 'Landsat Cloud Explorer',
@@ -16,5 +18,7 @@ export const SENSORS = {
     maxYear: 2025,
     defaultYear: 2020,
     defaultTileSize: 128,
+    rgbRange: { min: 7273, max: 18182 }, // Collection 2 L2: 0.0 to 0.3 reflectance
+    qaLabel: 'QA_PIXEL',
   },
 };
