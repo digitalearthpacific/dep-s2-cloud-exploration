@@ -48,9 +48,9 @@ body { display: flex; flex-direction: column; }
 #median-slider { width: 100%; }
 #median-labels { display: flex; justify-content: space-between; font-size: 11px; color: #999; text-transform: uppercase; letter-spacing: 0.03em; }
 
-#classes { overflow-y: auto; padding: 8px 12px; border-right: 1px solid #333; display: flex; flex-direction: column; gap: 10px; }
+#classes { align-self: start; min-height: 385px; box-sizing: border-box; overflow-y: auto; padding: 8px 12px; border-right: 1px solid #333; display: flex; flex-direction: column; gap: 10px; }
 #class-rows { display: flex; flex-direction: column; gap: 3px; }
-#scene-filter { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #ccc; }
+#scene-filter { margin-top: auto; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #ccc; }
 #scene-filter input[type=range] { width: 100%; }
 #recalculate {
   background: #2f6fed; color: #fff; border: none; border-radius: 4px; padding: 8px 12px;

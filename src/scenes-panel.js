@@ -184,7 +184,7 @@ export function createScenesPanel(root) {
     col.append(head);
     col.append(canvasFor(cfg.qaImgFn(tile)));
     col.append(canvasFor(rgbImage(tile, { ...cfg.rgbRange, mask: tile.result.mask, maskColor: state.view === 'masked' ? null : MASK_PINK })));
-    col.addEventListener('click', () => { state.selected = tile; renderStrip(); renderDecomposed(); });
+    col.addEventListener('click', () => { state.selected = state.selected === tile ? null : tile; renderStrip(); renderDecomposed(); });
     return col;
   }
 
