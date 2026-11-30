@@ -68,6 +68,25 @@
         </div>
       </div>
     </div>
+    <dialog id="scene-modal">
+      <div id="modal-head">
+        <span id="modal-title"></span>
+        <button id="modal-close" type="button" title="Close without applying">✕</button>
+      </div>
+      <div id="modal-body">
+        <div id="modal-controls">
+          <div id="modal-class-rows"></div>
+          <div id="modal-actions">
+            <button id="modal-cancel" type="button">Close</button>
+            <button id="modal-apply" type="button">Apply</button>
+          </div>
+        </div>
+        <div id="modal-views">
+          <div id="modal-main-row" class="row"></div>
+          <div id="modal-decomposed" class="row"></div>
+        </div>
+      </div>
+    </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

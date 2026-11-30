@@ -40,6 +40,14 @@ export function createScenesPanel(root) {
     medianNew: root.querySelector('#median-new'),
     medianSlider: root.querySelector('#median-slider'),
     medianHandle: root.querySelector('#median-handle'),
+    modal: document.querySelector('#scene-modal'),
+    modalTitle: document.querySelector('#modal-title'),
+    modalClassRows: document.querySelector('#modal-class-rows'),
+    modalMainRow: document.querySelector('#modal-main-row'),
+    modalDecomposed: document.querySelector('#modal-decomposed'),
+    modalClose: document.querySelector('#modal-close'),
+    modalCancel: document.querySelector('#modal-cancel'),
+    modalApply: document.querySelector('#modal-apply'),
   };
   let cfg = sensorConfig('s2');
   // `values` remembers every class's open/dilate radii even while unchecked, so toggling
@@ -62,10 +70,7 @@ export function createScenesPanel(root) {
 
   const currentFilters = () => Object.fromEntries([...state.enabled].map((v) => [v, state.values[v]]));
 
-  // ── class / filter editor: one row per SCL/QA class, opening radius then dilation radius ──
-  // Unchecking a class disables its inputs but keeps their values (`state.values`), so
-  // re-checking it restores what was there instead of resetting to 0/0.
-  function renderClassEditor() {
+  function renderClassRows(container, values, enabled, onChange) {
     const head = document.createElement('div');
     head.className = 'class-row class-head';
     head.innerHTML = `<span></span><span></span><span>${cfg.qaLabel} class</span>`
@@ -73,7 +78,7 @@ export function createScenesPanel(root) {
       + '<span title="Closing radius (px): fills small holes without growing the boundary, applied second">close</span>'
       + '<span title="Dilation radius (px): grows the mask by this, applied last">dilate</span>';
     const rows = cfg.classes.map((c) => {
-      const on_ = state.enabled.has(c.value);
+      const on_ = enabled.has(c.value);
       const row = document.createElement('label');
       row.className = 'class-row' + (on_ ? '' : ' off');
       const on = Object.assign(document.createElement('input'), { type: 'checkbox', checked: on_ });
@@ -82,18 +87,26 @@ export function createScenesPanel(root) {
       const name = document.createElement('span');
       name.textContent = c.name;
       const num = (key) => {
-        const i = Object.assign(document.createElement('input'), { type: 'number', min: 0, max: 25, step: 1, value: state.values[c.value][key], disabled: !state.enabled.has(c.value) });
-        i.addEventListener('change', () => { state.values[c.value][key] = Math.max(0, Number(i.value) || 0); custom(); });
+        const i = Object.assign(document.createElement('input'), { type: 'number', min: 0, max: 25, step: 1, value: values[c.value][key], disabled: !enabled.has(c.value) });
+        i.addEventListener('change', () => { values[c.value][key] = Math.max(0, Number(i.value) || 0); onChange(); });
         return i;
       };
       on.addEventListener('change', () => {
-        on.checked ? state.enabled.add(c.value) : state.enabled.delete(c.value);
-        custom(); renderClassEditor();
+        on.checked ? enabled.add(c.value) : enabled.delete(c.value);
+        renderClassRows(container, values, enabled, onChange);
+        onChange();
       });
       row.append(on, sw, name, num('open'), num('close'), num('dilate'));
       return row;
     });
-    el.classRows.replaceChildren(head, ...rows);
+    container.replaceChildren(head, ...rows);
+  }
+
+  // ── class / filter editor: one row per SCL/QA class, opening radius then dilation radius ──
+  // Unchecking a class disables its inputs but keeps their values (`state.values`), so
+  // re-checking it restores what was there instead of resetting to 0/0.
+  function renderClassEditor() {
+    renderClassRows(el.classRows, state.values, state.enabled, custom);
   }
   const custom = () => { el.preset.value = ''; };
   function renderPresetOptions() {
@@ -181,6 +194,11 @@ export function createScenesPanel(root) {
     const head = document.createElement('div');
     head.className = 'scene-head';
     head.innerHTML = `<b>${p.datetime.slice(0, 10)}</b><br>${tag} · ${Math.round(p['eo:cloud_cover'])}% cloud<br>masked ${pct(tile.result.mask)}%`;
+    const inspect = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'scene-inspect', textContent: '⤢', title: 'Inspect single scene',
+    });
+    inspect.addEventListener('click', (e) => { e.stopPropagation(); openInspectModal(tile); });
+    head.append(inspect);
     col.append(head);
     col.append(canvasFor(cfg.qaImgFn(tile)));
     col.append(canvasFor(rgbImage(tile, { ...cfg.rgbRange, mask: tile.result.mask, maskColor: state.view === 'masked' ? null : MASK_PINK })));
@@ -192,23 +210,73 @@ export function createScenesPanel(root) {
     el.strip.replaceChildren(...state.tiles.map(column));
   }
 
-  function renderDecomposed() {
-    const tile = state.selected;
-    if (!tile) { el.decomposed.replaceChildren(); return; }
+  function decomposedCells(tile, perClass, values, px = 160) {
     const byVal = Object.fromEntries(cfg.classes.map((c) => [c.value, c]));
-    const cells = Object.entries(tile.result.perClass).map(([v, m]) => {
+    return Object.entries(perClass).map(([v, m]) => {
       const c = byVal[Number(v)];
       const cell = document.createElement('div');
       cell.className = 'scene';
-      cell.innerHTML = `<div class="scene-head"><b>${c.name}</b><br>${toOps(state.values[v]).map(([o, r]) => `${o} ${r}`).join(', ') || 'no morphology'}<br>${pct(m)}%</div>`;
-      cell.append(canvasFor(maskImage(m, tile.size, hexToRgb(c.color))));
+      cell.innerHTML = `<div class="scene-head"><b>${c.name}</b><br>${toOps(values[v]).map(([o, r]) => `${o} ${r}`).join(', ') || 'no morphology'}<br>${pct(m)}%</div>`;
+      cell.append(canvasFor(maskImage(m, tile.size, hexToRgb(c.color)), px));
       return cell;
     });
+  }
+
+  function renderDecomposed() {
+    const tile = state.selected;
+    if (!tile) { el.decomposed.replaceChildren(); return; }
+    const cells = decomposedCells(tile, tile.result.perClass, state.values);
     const title = document.createElement('div');
     title.className = 'scene-head';
     title.innerHTML = `<b>${tile.item.properties.datetime.slice(0, 10)}</b><br>decomposed<br>${tile.ms.toFixed(0)} ms`;
     el.decomposed.replaceChildren(title, ...cells);
   }
+
+  let modalDraft = null;
+
+  function renderModalViews() {
+    if (!modalDraft) return;
+    const { tile, values, enabled } = modalDraft;
+    const filters = Object.fromEntries([...enabled].map((v) => [v, values[v]]));
+    const res = cfg.maskFn(tile[cfg.qaArrKey], tile.size, tile.size, filters);
+    const p = tile.item.properties;
+    el.modalTitle.textContent = `${p.datetime.slice(0, 10)} · ${Math.round(p['eo:cloud_cover'])}% cloud · masked ${pct(res.mask)}%`;
+    const cell = (label, img) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'modal-cell';
+      wrap.append(label, canvasFor(img, 220));
+      return wrap;
+    };
+    el.modalMainRow.replaceChildren(
+      cell('RGB', rgbImage(tile, cfg.rgbRange)),
+      cell(cfg.qaLabel, cfg.qaImgFn(tile)),
+      cell('Masked', rgbImage(tile, { ...cfg.rgbRange, mask: res.mask, maskColor: state.view === 'masked' ? null : MASK_PINK })),
+    );
+    el.modalDecomposed.replaceChildren(...decomposedCells(tile, res.perClass, values, 140));
+  }
+
+  function openInspectModal(tile) {
+    modalDraft = {
+      tile,
+      values: structuredClone(state.values),
+      enabled: new Set(state.enabled),
+    };
+    renderClassRows(el.modalClassRows, modalDraft.values, modalDraft.enabled, renderModalViews);
+    renderModalViews();
+    el.modal.showModal();
+  }
+
+  el.modalClose.addEventListener('click', () => el.modal.close());
+  el.modalCancel.addEventListener('click', () => el.modal.close());
+  el.modalApply.addEventListener('click', () => {
+    if (!modalDraft) return;
+    state.values = modalDraft.values;
+    state.enabled = modalDraft.enabled;
+    custom();
+    renderClassEditor();
+    recomputeAll();
+    el.modal.close();
+  });
 
   // The one place that actually re-masks every loaded scene and redraws the median compare —
   // deliberately not wired to every checkbox/number-input change (that was ~40ms × up to ~100
