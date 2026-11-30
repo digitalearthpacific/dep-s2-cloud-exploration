@@ -37,7 +37,7 @@ export const BANDS = ['red', 'green', 'blue', 'scl'];
 function utmProj(epsg) {
   const code = String(epsg).replace(/^EPSG:/i, '');
   if (!/^32[67]\d\d$/.test(code)) throw new Error(`Unsupported CRS EPSG:${code}`);
-  return `+proj=utm +zone=${code.slice(2)}${code.startsWith('327') ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`;
+  return `+proj=utm +zone=${code.slice(3)}${code.startsWith('327') ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`;
 }
 
 /** Pixel window [x0, y0, x1, y1] on the sensor's native grid, centred on the point. */
