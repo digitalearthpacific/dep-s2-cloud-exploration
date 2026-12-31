@@ -8,7 +8,6 @@ import proj4 from 'proj4';
 import { getJson } from './fetch-json.js';
 
 const MPC_SAS_URL = 'https://planetarycomputer.microsoft.com/api/sas/v1/token/landsat-c2-l2';
-const SAS_TTL_MS = 30 * 60 * 1000;
 
 let cachedSas = null;
 let pendingSas = null;
@@ -18,7 +17,8 @@ async function getMpcSasToken(signal) {
   if (!pendingSas) {
     pendingSas = getJson(MPC_SAS_URL, { signal })
       .then((data) => {
-        cachedSas = { token: data.token, expiresAt: Date.now() + SAS_TTL_MS };
+        const expiresAt = data['msft:expiry'] ? Date.parse(data['msft:expiry']) - 60_000 : Date.now() + 5 * 60_000;
+        cachedSas = { token: data.token, expiresAt };
         return data.token;
       })
       .finally(() => { pendingSas = null; });

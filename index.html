@@ -50,6 +50,7 @@
             <canvas id="median-old"></canvas>
             <canvas id="median-new"></canvas>
             <div id="median-handle"></div>
+            <button id="median-side-by-side" type="button" title="Compare OLD and NEW side by side">⤢</button>
           </div>
           <input id="median-slider" type="range" min="0" max="100" value="50" />
           <div id="median-labels"><span>OLD</span><span>NEW</span></div>
@@ -86,6 +87,13 @@
           <div id="modal-decomposed" class="row"></div>
         </div>
       </div>
+    </dialog>
+    <dialog id="compare-modal">
+      <div id="compare-head">
+        <span id="compare-title"></span>
+        <button id="compare-close" type="button" title="Close">✕</button>
+      </div>
+      <div id="compare-views"></div>
     </dialog>
     <script type="module" src="/src/main.js"></script>
   </body>

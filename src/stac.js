@@ -20,6 +20,7 @@ const SOURCES = {
   ls: {
     searchUrl: 'https://planetarycomputer.microsoft.com/api/stac/v1/search',
     collection: 'landsat-c2-l2',
+    query: { 'landsat:collection_category': { in: ['T1'] } },
     fields: {
       include: [
         'id', 'bbox', 'properties.datetime', 'properties.eo:cloud_cover',
@@ -38,6 +39,7 @@ export async function searchScenes({ lon, lat, year, sensor = 's2', signal, onPr
     intersects: { type: 'Point', coordinates: [lon, lat] },
     datetime: `${year}-01-01T00:00:00Z/${year}-12-31T23:59:59Z`,
     limit: 100,
+    ...(src.query ? { query: src.query } : {}),
     ...(src.fields ? { fields: src.fields } : {}),
   };
 
@@ -59,21 +61,13 @@ function margin(item, lon, lat) {
   return Math.min(lon - w, e - lon, lat - s, n - lat);
 }
 
-/** One item per solar day: for Landsat prefer T1 over T2, then best-contained, then newest processing. */
-export function dedupeByDay(items, lon, lat, sensor = 's2') {
+/** One item per solar day: best-contained, then newest processing. */
+export function dedupeByDay(items, lon, lat) {
   const byDay = new Map();
   for (const it of items) {
     const day = it.properties.datetime.slice(0, 10);
     const cur = byDay.get(day);
     if (!cur) { byDay.set(day, it); continue; }
-    if (sensor === 'ls') {
-      const itT1 = it.properties['landsat:collection_category'] === 'T1';
-      const curT1 = cur.properties['landsat:collection_category'] === 'T1';
-      if (itT1 !== curT1) {
-        if (itT1) byDay.set(day, it);
-        continue;
-      }
-    }
     const dm = margin(it, lon, lat) - margin(cur, lon, lat);
     const better = dm > 1e-3 || (Math.abs(dm) <= 1e-3 && (it.properties.created ?? '') > (cur.properties.created ?? ''));
     if (better) byDay.set(day, it);
