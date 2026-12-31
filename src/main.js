@@ -85,7 +85,7 @@ async function loadScenes() {
   try {
     const items = await searchScenes({ lon, lat, year: state.year, sensor, signal: ac.signal,
       onProgress: (n) => panel.setStatus(`Searching… ${n} items`) });
-    const scenes = dedupeByDay(items, lon, lat, sensor);
+    const scenes = dedupeByDay(items, lon, lat);
     let done = 0, failed = 0;
     progress.max = scenes.length;
     progress.value = 0;
