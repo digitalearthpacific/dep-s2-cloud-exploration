@@ -79,7 +79,7 @@ async function loadScenes() {
   const { lon, lat } = state.point;
   const size = Number($('tile-size').value);
   const sensor = state.sensor;
-  panel.reset();
+  panel.reset({ point: state.point, year: state.year });
   panel.setStatus(`Searching ${sensor === 'ls' ? 'Planetary Computer' : 'Earth Search'}…`);
   showProgress(true);
   try {

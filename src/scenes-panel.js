@@ -48,6 +48,11 @@ export function createScenesPanel(root) {
     modalClose: document.querySelector('#modal-close'),
     modalCancel: document.querySelector('#modal-cancel'),
     modalApply: document.querySelector('#modal-apply'),
+    medianSideBySide: root.querySelector('#median-side-by-side'),
+    compareModal: document.querySelector('#compare-modal'),
+    compareTitle: document.querySelector('#compare-title'),
+    compareViews: document.querySelector('#compare-views'),
+    compareClose: document.querySelector('#compare-close'),
   };
   let cfg = sensorConfig('s2');
   // `values` remembers every class's open/dilate radii even while unchecked, so toggling
@@ -58,6 +63,8 @@ export function createScenesPanel(root) {
     values: {},
     enabled: new Set(),
     selected: null,
+    point: null,
+    year: null,
     view: 'mask',
   };
 
@@ -132,11 +139,30 @@ export function createScenesPanel(root) {
 
   // ── median compare (far left): OLD vs NEW preset, fixed regardless of the live editor above ──
   const setWipe = (pct) => {
-    el.medianNew.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+    el.medianNew.style.clipPath = `inset(0 0 0 ${pct}%)`;
     el.medianHandle.style.left = `${pct}%`;
   };
   el.medianSlider.addEventListener('input', () => setWipe(el.medianSlider.value));
   setWipe(el.medianSlider.value);
+  el.compareClose.addEventListener('click', () => el.compareModal.close());
+  el.medianSideBySide.addEventListener('click', () => {
+    if (!state.tiles.length) return;
+    const sensorName = cfg.id === 'ls' ? 'Landsat' : 'Sentinel-2';
+    const loc = state.point ? `${state.point.lon.toFixed(4)}, ${state.point.lat.toFixed(4)}` : '';
+    el.compareTitle.textContent = [`${sensorName} RGB Median`, loc, state.year].filter(Boolean).join(' - ');
+    const cell = (label, src) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'modal-cell';
+      const c = document.createElement('canvas');
+      c.width = src.width; c.height = src.height;
+      c.style.width = c.style.height = '380px';
+      c.getContext('2d').drawImage(src, 0, 0);
+      wrap.append(label, c);
+      return wrap;
+    };
+    el.compareViews.replaceChildren(cell('OLD', el.medianOld), cell('NEW', el.medianNew));
+    el.compareModal.showModal();
+  });
 
   // Force the median panel square by pinning both dimensions, in px, to #classes' own
   // rendered height. A CSS `aspect-ratio` on a grid item whose row height AND column width
@@ -298,8 +324,8 @@ export function createScenesPanel(root) {
       renderClassEditor();
     },
     setStatus(text) { el.status.textContent = text; },
-    reset() {
-      state.tiles = []; state.selected = null;
+    reset({ point = null, year = null } = {}) {
+      state.tiles = []; state.selected = null; state.point = point; state.year = year;
       renderStrip(); renderDecomposed();
       for (const canvas of [el.medianOld, el.medianNew]) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
     },
