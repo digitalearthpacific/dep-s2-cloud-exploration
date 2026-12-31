@@ -97,8 +97,11 @@ export const LS_PRESETS = {
     14: { open: 3, dilate: 3 },
   },
   NEW: {
+    1: { open: 0, dilate: 2 },
     2: { open: 2, dilate: 1 },
-    3: { open: 2, close: 2, dilate: 2 },
+    3: { open: 0, close: 3, dilate: 3 },
+    5: { open: 0, close: 6, dilate: 5 },
+    6: { open: 0, dilate: 0 },
   },
 };
 
